@@ -1,10 +1,79 @@
 import type { GameData } from '../data/SetDataContext';
-import type { Comp, Item } from '../types';
+import type { Comp, CompUnit, Item } from '../types';
+import { computeTraits, unitTraits } from './traits';
 
 export interface Hand {
   units: string[];
   components: Record<string, number>;
   completed: string[];
+  emblems?: string[];
+}
+
+export interface EmblemUse {
+  emblem: string;
+  trait: string;
+  unit: string | null;
+  from: number;
+  to: number;
+  next: number | null;
+  level: boolean;
+  core: boolean;
+  listed: boolean;
+}
+
+export function placeEmblems(data: GameData, comp: Comp, emblems: string[]): EmblemUse[] {
+  const units: CompUnit[] = comp.units.map((u) => ({ ...u, items: [...(u.items ?? [])] }));
+  const listed = comp.units.flatMap((u) => (u.items ?? []).map((it) => ({ it, unit: u.id })));
+  const countOf = (t: string) => computeTraits(units, data).find((x) => x.trait.id === t);
+  const base = new Map(computeTraits(comp.units, data).map((x) => [x.trait.id, x.count]));
+  const order = [...emblems].sort((a, b) => {
+    const ta = data.item.get(a)?.trait ?? '';
+    const tb = data.item.get(b)?.trait ?? '';
+    return (base.get(tb) ?? 0) - (base.get(ta) ?? 0);
+  });
+  const uses: EmblemUse[] = [];
+  for (const e of order) {
+    const trait = data.item.get(e)?.trait;
+    if (!trait) continue;
+    const li = listed.findIndex((x) => x.it === e);
+    if (li >= 0) {
+      const n = countOf(trait)?.count ?? 0;
+      uses.push({ emblem: e, trait, unit: listed[li].unit, from: n, to: n, next: null, level: false, core: true, listed: true });
+      listed.splice(li, 1);
+      continue;
+    }
+    const before = countOf(trait);
+    const holders = units
+      .filter((u) => !unitTraits(u, data).includes(trait))
+      .sort(
+        (a, b) =>
+          (a.items?.length ?? 0) - (b.items?.length ?? 0) ||
+          (data.champ.get(b.id)?.cost ?? 0) - (data.champ.get(a.id)?.cost ?? 0),
+      );
+    const holder = holders[0] ?? null;
+    if (holder) holder.items = [...(holder.items ?? []), e];
+    const after = holder ? countOf(trait) : before;
+    uses.push({
+      emblem: e,
+      trait,
+      unit: holder?.id ?? null,
+      from: before?.count ?? 0,
+      to: after?.count ?? 0,
+      next: after?.next ?? null,
+      level: (after?.active?.min ?? 0) > (before?.active?.min ?? 0),
+      core: (base.get(trait) ?? 0) >= 2,
+      listed: false,
+    });
+  }
+  return uses;
+}
+
+export function emblemValue(u: EmblemUse) {
+  if (!u.unit) return 0;
+  if (u.listed || (u.level && u.core)) return 1;
+  if (u.level) return u.from > 0 ? 0.55 : 0.35;
+  if (u.core) return 0.6;
+  return u.from > 0 ? 0.25 : 0.05;
 }
 
 export interface CompFit {
@@ -15,6 +84,7 @@ export interface CompFit {
   have: string[];
   missing: string[];
   craftable: string[];
+  emblems: EmblemUse[];
 }
 
 export function recipeMap(data: GameData) {
@@ -66,9 +136,15 @@ export function compItemNeeds(comp: Comp) {
 }
 
 export function scoreComps(data: GameData, comps: Comp[], hand: Hand): CompFit[] {
+  const emblems = hand.emblems ?? [];
+  const ready = [...hand.completed, ...emblems];
   const owned = new Set(hand.units);
   const ownedTraits = new Map<string, number>();
   for (const id of owned) for (const t of data.champ.get(id)?.traits ?? []) ownedTraits.set(t, (ownedTraits.get(t) ?? 0) + 1);
+  for (const e of emblems) {
+    const t = data.item.get(e)?.trait;
+    if (t) ownedTraits.set(t, (ownedTraits.get(t) ?? 0) + 1);
+  }
   const hasItems = Object.values(hand.components).some((n) => n > 0) || hand.completed.length > 0;
 
   return comps
@@ -93,19 +169,26 @@ export function scoreComps(data: GameData, comps: Comp[], hand: Hand): CompFit[]
       const unitPart = total ? Math.min(1, got / total + Math.min(traitBonus, 1.5) / Math.max(total, 1)) : 0;
 
       const needs = compItemNeeds(comp).map((x) => x.item);
-      const { got: crafted } = craftInOrder(data, needs, hand.components, hand.completed);
+      const { got: crafted } = craftInOrder(data, needs, hand.components, ready);
       const itemPart = needs.length ? crafted.length / Math.min(needs.length, 6) : 0;
 
       const avg = comp.stats?.avgPlace ?? 4.6;
       const strength = Math.max(0, Math.min(1, (5.2 - avg) / 1.2));
-      const score = hasItems
-        ? (owned.size ? 0.55 * unitPart : 0) + 0.3 * Math.min(1, itemPart) + 0.15 * strength
-        : 0.8 * unitPart + 0.2 * strength;
+      const uses = emblems.length ? placeEmblems(data, comp, emblems) : [];
+      const emblemPart = uses.length ? uses.reduce((a, u) => a + emblemValue(u), 0) / uses.length : 0;
+      const parts: [number, number][] = [[0.15, strength]];
+      if (owned.size) parts.push([hasItems || uses.length ? 0.55 : 0.8, unitPart]);
+      if (hasItems) parts.push([0.3, Math.min(1, itemPart)]);
+      if (uses.length) parts.push([0.4, emblemPart]);
+      if (!hasItems && !uses.length && owned.size) parts[0][0] = 0.2;
+      const wsum = parts.reduce((a, [w]) => a + w, 0);
+      const score = parts.reduce((a, [w, v]) => a + w * v, 0) / wsum;
       return {
         comp,
         score: Math.round(score * 1000) / 10,
         unitPart,
         itemPart: Math.min(1, itemPart),
+        emblems: uses,
         have,
         missing: missing.sort((a, b) => b.w - a.w).map((m) => m.id),
         craftable: crafted.map((g) => g.item),
@@ -130,7 +213,7 @@ export interface ItemPlan {
 export function planItems(data: GameData, comp: Comp, hand: Hand): ItemPlan {
   const needs = compItemNeeds(comp);
   const left = { ...hand.components };
-  const ready = [...hand.completed];
+  const ready = [...hand.completed, ...(hand.emblems ?? [])];
   const steps: ItemStep[] = [];
   const later: ItemPlan['later'] = [];
   for (const { unit, item } of needs) {
