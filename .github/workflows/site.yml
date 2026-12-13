@@ -36,7 +36,7 @@ jobs:
           name="${{ github.event.repository.name }}"
           if [ "$name" = "$owner.github.io" ]; then base="https://$owner.github.io/data"; else base="https://$owner.github.io/$name/data"; fi
           for f in community-comps.json unit-stats.json comp-history.json augment-stats.json tw-stats.json tw-ladder.json tw-players.json; do
-            curl -sfL "$base/$f" -o "/tmp/$f" && python3 -c "import json,sys; json.load(open('/tmp/$f'))" && cp "/tmp/$f" "public/data/$f" || echo "沒有 $f，用 repo 內的"
+            curl -sfL --retry 4 --retry-delay 5 --retry-all-errors "$base/$f?t=$(date +%s)" -o "/tmp/$f" && python3 -c "import json,sys; json.load(open('/tmp/$f'))" && cp "/tmp/$f" "public/data/$f" || echo "沒有 $f，用 repo 內的"
           done
 
       - name: 抓 MetaTFT 陣容
