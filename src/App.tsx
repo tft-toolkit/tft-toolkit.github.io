@@ -1,9 +1,10 @@
-import { HashRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { chibiImg, useIonicChibis } from './components/Chibi';
 import { ChibiDock } from './components/ChibiDock';
 import { SetDataProvider, useGame } from './data/SetDataContext';
 import { desktop, DOWNLOAD_URL, useOverlayState, useUpdateState } from './lib/desktop';
 import { useFx } from './lib/fx';
+import { useFavorites, useMyComps } from './lib/storage';
 import AssistPage from './pages/Assist';
 import RanksPage from './pages/Ranks';
 import BuilderPage from './pages/Builder';
@@ -109,6 +110,31 @@ function VersionLine() {
   );
 }
 
+function useMineSource() {
+  const loc = useLocation();
+  if (loc.pathname !== '/') return null;
+  const src = new URLSearchParams(loc.search).get('src');
+  return src === 'fav' || src === 'custom' ? src : null;
+}
+
+function MineLinks() {
+  const { favs } = useFavorites();
+  const { comps } = useMyComps();
+  const src = useMineSource();
+  return (
+    <div className="top-mine">
+      <Link to="/?src=fav" className={`mine-btn ${src === 'fav' ? 'on' : ''}`} title="按陣容右側的 ☆ 收藏的陣容">
+        ★<span className="mine-label"> 我的最愛</span>
+        <b>{favs.length}</b>
+      </Link>
+      <Link to="/?src=custom" className={`mine-btn ${src === 'custom' ? 'on' : ''}`} title="在組隊模擬器存下的陣容，可匯出／匯入">
+        ✎<span className="mine-label"> 我的陣容</span>
+        <b>{comps.length}</b>
+      </Link>
+    </div>
+  );
+}
+
 function DownloadButton() {
   if (desktop) return null;
   return (
@@ -122,6 +148,7 @@ function Shell() {
   const data = useGame();
   const [fx, setFx] = useFx();
   const chibis = useIonicChibis();
+  const mineSrc = useMineSource();
   return (
     <>
       <div className="fx-bg" aria-hidden />
@@ -135,11 +162,12 @@ function Shell() {
         </NavLink>
         <nav>
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} title={n.hint} className={({ isActive }) => (isActive ? 'active' : '')}>
+            <NavLink key={n.to} to={n.to} end={n.end} title={n.hint} className={({ isActive }) => (isActive && !(n.to === '/' && mineSrc) ? 'active' : '')}>
               {n.label}
             </NavLink>
           ))}
         </nav>
+        <MineLinks />
         <GameModeButton />
         <UpdateBadge />
         <DownloadButton />

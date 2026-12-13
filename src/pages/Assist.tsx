@@ -58,6 +58,12 @@ export default function AssistPage() {
     });
   const addEmblem = (id: string) => setHand((h) => ({ ...h, emblems: [...(h.emblems ?? []), id].slice(0, 9) }));
   const dropEmblem = (i: number) => setHand((h) => ({ ...h, emblems: (h.emblems ?? []).filter((_, k) => k !== i) }));
+  const lessEmblem = (id: string) =>
+    setHand((h) => {
+      const list = h.emblems ?? [];
+      const i = list.lastIndexOf(id);
+      return i < 0 ? h : { ...h, emblems: list.filter((_, k) => k !== i) };
+    });
   const traitName = (id: string) => data.trait.get(id)?.name ?? '';
   const toggleDone = (id: string) =>
     setHand((h) => ({ ...h, completed: h.completed.includes(id) ? h.completed.filter((x) => x !== id) : [...h.completed, id] }));
@@ -118,6 +124,7 @@ export default function AssistPage() {
           <section className="panel">
             <div className="assist-h">
               <h3>轉職徽章（{emblems.length}）</h3>
+              {picker === 'emblem' && <span className="muted small">左鍵 +1、右鍵 −1</span>}
               <button className="small-btn" onClick={() => setPicker(picker === 'emblem' ? null : 'emblem')}>
                 {picker === 'emblem' ? '完成' : '＋ 選徽章'}
               </button>
@@ -139,7 +146,15 @@ export default function AssistPage() {
                 {emblemList.map((it) => {
                   const n = emblems.filter((x) => x === it.id).length;
                   return (
-                    <span key={it.id} className={n ? 'on' : ''} onClick={() => addEmblem(it.id)}>
+                    <span
+                      key={it.id}
+                      className={n ? 'on' : ''}
+                      onClick={() => addEmblem(it.id)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        lessEmblem(it.id);
+                      }}
+                    >
                       <ItemIcon it={it} size={32} />
                       <small>{traitName(it.trait!)}</small>
                       {n > 1 && <b className="owned-n">{n}</b>}

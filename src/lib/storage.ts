@@ -17,13 +17,19 @@ export function useMyComps() {
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => e.key === KEY && setComps(read());
+    const onLocal = () => setComps(read());
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('tft-my-comps', onLocal);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('tft-my-comps', onLocal);
+    };
   }, []);
 
   const save = useCallback((next: Comp[]) => {
     localStorage.setItem(KEY, JSON.stringify(next));
     setComps(next);
+    window.dispatchEvent(new Event('tft-my-comps'));
   }, []);
 
   const upsert = useCallback((c: Comp) => {

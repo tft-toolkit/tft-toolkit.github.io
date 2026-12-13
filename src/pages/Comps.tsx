@@ -34,7 +34,9 @@ export default function CompsPage() {
   const tw = useTwStats();
   const twList = useMemo(() => twComps(community, tw), [community, tw]);
   const initialSource = (): Source => {
-    if (params.get('src') === 'tw' || openParam?.startsWith(TW_PREFIX)) return 'tw';
+    const srcParam = params.get('src');
+    if (srcParam === 'fav' || srcParam === 'custom') return srcParam;
+    if (srcParam === 'tw' || openParam?.startsWith(TW_PREFIX)) return 'tw';
     if (openParam) {
       const hit = community?.comps.find((c) => c.id === openParam);
       if (hit) return hit.source === 'opgg' ? 'opgg' : 'metatft';
@@ -43,6 +45,19 @@ export default function CompsPage() {
     return community ? 'metatft' : 'demo';
   };
   const [source, setSource] = useState<Source>(initialSource);
+  const mineParam = params.get('src');
+  useEffect(() => {
+    if (mineParam === 'fav' || mineParam === 'custom') setSource(mineParam);
+    else setSource((s) => (s === 'fav' || s === 'custom' ? (community ? 'metatft' : 'demo') : s));
+  }, [mineParam]);
+  const pickSource = (s: Source) => {
+    setSource(s);
+    if (params.get('src')) {
+      const next = new URLSearchParams(params);
+      next.delete('src');
+      setParams(next, { replace: true });
+    }
+  };
   const [q, setQ] = useState('');
   const [style, setStyle] = useState('');
   const [sort, setSort] = useState<Sort>('tier');
@@ -55,7 +70,7 @@ export default function CompsPage() {
     const t = setTimeout(() => document.getElementById(`comp-${openParam}`)?.scrollIntoView({ block: 'start' }), 250);
     const next = new URLSearchParams(params);
     next.delete('open');
-    next.delete('src');
+    if (next.get('src') === 'tw') next.delete('src');
     setParams(next, { replace: true });
     return () => clearTimeout(t);
   }, []);
@@ -141,26 +156,24 @@ export default function CompsPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>陣容排行</h1>
+        <h1>{source === 'fav' ? '★ 我的最愛' : source === 'custom' ? '我的陣容' : '陣容排行'}</h1>
         <div className="seg">
           {communityCount('metatft') > 0 && (
-            <button className={source === 'metatft' ? 'on' : ''} onClick={() => setSource('metatft')}>
+            <button className={source === 'metatft' ? 'on' : ''} onClick={() => pickSource('metatft')}>
               MetaTFT
             </button>
           )}
           {(twList.length > 0 || source === 'tw') && (
-            <button className={source === 'tw' ? 'on' : ''} onClick={() => setSource('tw')} title={`Riot 官方資料：台服${tw?.rank ?? '高分段'}玩家的對局`}>
+            <button className={source === 'tw' ? 'on' : ''} onClick={() => pickSource('tw')} title={`Riot 官方資料：台服${tw?.rank ?? '高分段'}玩家的對局`}>
               台服{tw?.rank ?? '高分段'}
             </button>
           )}
           {communityCount('opgg') > 0 && (
-            <button className={source === 'opgg' ? 'on' : ''} onClick={() => setSource('opgg')}>
+            <button className={source === 'opgg' ? 'on' : ''} onClick={() => pickSource('opgg')}>
               OP.GG
             </button>
           )}
-          <button className={source === 'demo' ? 'on' : ''} onClick={() => setSource('demo')}>示範陣容</button>
-          <button className={source === 'fav' ? 'on' : ''} onClick={() => setSource('fav')}>★ 我的最愛（{favs.length}）</button>
-          <button className={source === 'custom' ? 'on' : ''} onClick={() => setSource('custom')}>我的陣容（{myComps.length}）</button>
+          <button className={source === 'demo' ? 'on' : ''} onClick={() => pickSource('demo')}>示範陣容</button>
         </div>
       </div>
 
