@@ -10,7 +10,7 @@ import { useFavorites, useMyComps } from '../lib/storage';
 import { copyText, encodeTeamCode } from '../lib/teamcode';
 import { buildGuide, relatedAugments, type GuidePart } from '../lib/guide';
 import { computeTraits } from '../lib/traits';
-import { desktop } from '../lib/desktop';
+import { desktop, shareUrl } from '../lib/desktop';
 import { compAugments, useAugmentStats, useLockedComp } from '../lib/overlay';
 import { trendOf, useHistory } from '../lib/history';
 import { TW_PREFIX, twComps, useTwStats } from '../lib/tw';
@@ -86,7 +86,7 @@ export default function CompsPage() {
   };
   const copyShare = async (c: Comp) => {
     const board = compToBoard(c, (id) => data.champ.get(id)?.stats.range ?? 1);
-    const url = `${location.origin}${location.pathname}#/builder?b=${encodeBoard(board)}`;
+    const url = shareUrl(`/builder?b=${encodeBoard(board)}`);
     setToast((await copyText(url)) ? '已複製分享連結' : '複製失敗');
   };
 

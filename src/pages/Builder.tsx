@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ChampIcon, ItemIcon, placeClass, TraitBadge } from '../components/Icons';
 import { useGame } from '../data/SetDataContext';
 import { autoPlacePos, BOARD_COLS, BOARD_ROWS, boardToUnits, decodeBoard, emptyBoard, encodeBoard, type Board } from '../lib/share';
+import { shareUrl } from '../lib/desktop';
 import { useMyComps } from '../lib/storage';
 import { copyText, decodeTeamCode, encodeTeamCode } from '../lib/teamcode';
 import { computeTraits, teamSize, unitTraits } from '../lib/traits';
@@ -152,7 +153,7 @@ export default function BuilderPage() {
   const selChamp = sel ? data.champ.get(sel.id) : null;
 
   const copyLink = async () => {
-    setToast((await copyText(window.location.href)) ? '已複製分享連結' : '複製失敗');
+    setToast((await copyText(shareUrl(location.hash.slice(1) || '/builder'))) ? '已複製分享連結' : '複製失敗');
   };
   const copyTeamCode = async () => {
     setToast((await copyText(encodeTeamCode(units, data))) ? '已複製陣容碼：到遊戲的隊伍規劃器按「貼上」' : '複製失敗');

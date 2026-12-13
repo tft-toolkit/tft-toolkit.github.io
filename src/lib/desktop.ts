@@ -65,3 +65,9 @@ export function useUpdateState(): UpdateState | null {
 export const OVERLAY_COMP_KEY = 'tft-toolkit:overlay-comp';
 
 export const DOWNLOAD_URL = 'https://github.com/tft-toolkit/tft-toolkit.github.io/releases/latest';
+export const SITE_URL = 'https://tft-toolkit.github.io/';
+
+export function shareUrl(route: string): string {
+  const web = /^https?:$/.test(location.protocol) && !desktop;
+  return `${web ? location.origin + location.pathname : SITE_URL}#${route}`;
+}
