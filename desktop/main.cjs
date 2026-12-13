@@ -42,7 +42,7 @@ function serveApp() {
   protocol.handle('app', (req) => {
     const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '') || 'index.html';
     const isData = rel.startsWith('data/');
-    if (isData) {
+    if (isData && app.isPackaged) {
       const own = path.normalize(path.join(userData(), rel.slice(5)));
       if (own.startsWith(userData()) && fs.existsSync(own)) return net.fetch(pathToFileURL(own).toString());
     }
@@ -304,16 +304,17 @@ ipcMain.handle('main-focus', (_e, hash) => {
 
 const stamp = (j) => Date.parse(j?.fetchedAt ?? j?.generatedAt ?? j?.updatedAt ?? '') || 0;
 async function syncData() {
-  if (!DATA_URL || !app.isPackaged) return 0;
+  if (!DATA_URL) return 0;
+  const dir = app.isPackaged ? userData() : DATA;
   let changed = 0;
-  fs.mkdirSync(userData(), { recursive: true });
+  fs.mkdirSync(dir, { recursive: true });
   await Promise.all(SYNC_FILES.map(async (f) => {
     try {
       const r = await net.fetch(`${DATA_URL}${f}?t=${Date.now()}`, { cache: 'no-store' });
       if (!r.ok) return;
       const text = await r.text();
       const remote = JSON.parse(text);
-      const own = path.join(userData(), f);
+      const own = path.join(dir, f);
       const cur = [own, path.join(DATA, f)].find((x) => fs.existsSync(x));
       const local = cur ? JSON.parse(fs.readFileSync(cur, 'utf8')) : null;
       if (!local || stamp(remote) > stamp(local) || (f === 'comp-history.json' && remote.days?.length > (local.days?.length ?? 0))) {
