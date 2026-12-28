@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AUG_TIER_NAME, ChampIcon, Desc, ItemIcon, LockIcon, placeClass, unlockText } from '../components/Icons';
-import { Link } from 'react-router-dom';
+import { useFilters } from '../lib/useFilters';
 import { useGame } from '../data/SetDataContext';
 import { SET_RULES, styleClass } from '../lib/traits';
 import type { Champion } from '../types';
@@ -13,7 +13,9 @@ type Tab = 'champions' | 'traits' | 'augments';
 export default function DatabasePage() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab) || 'champions';
-  const setTab = (t: Tab) => setParams({ tab: t }, { replace: true });
+  const setTab = (t: Tab) => {
+    if (t !== tab) setParams({ tab: t }, { replace: true });
+  };
   return (
     <div className="page">
       <div className="page-head">
@@ -33,37 +35,45 @@ export default function DatabasePage() {
 
 function Champions() {
   const data = useGame();
-  const [q, setQ] = useState('');
-  const [cost, setCost] = useState<number | null>(null);
-  const [trait, setTrait] = useState('');
-  const [lockedOnly, setLockedOnly] = useState(false);
+  const [filters, update] = useFilters();
+  const q = filters.get('q') ?? '';
+  const needle = q.trim().toLowerCase();
+  const costs = [...new Set(data.champions.map((c) => c.cost))].sort((a, b) => a - b);
+  const cost = costs.find((v) => String(v) === filters.get('cost'));
+  const trait = data.trait.get(filters.get('trait') ?? '')?.id ?? '';
   const lockedCount = data.champions.filter((c) => c.unlock).length;
+  const lockedOnly = lockedCount > 0 && filters.get('locked') === '1';
   const list = data.champions.filter(
     (c) =>
       (!lockedOnly || !!c.unlock) &&
       (!cost || c.cost === cost) &&
       (!trait || c.traits.includes(trait)) &&
-      (!q || c.name.includes(q) || c.ability.name.includes(q) || c.ability.desc.includes(q)),
+      (!needle || [c.name, c.ability.name, c.ability.desc].some((s) => s.toLowerCase().includes(needle))),
   );
   return (
     <>
       <div className="toolbar">
-        <input className="search" placeholder="搜尋英雄或技能" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" type="search" placeholder="搜尋英雄或技能" value={q} onChange={(e) => update({ q: e.target.value })} />
         <div className="chips">
-          {[...new Set(data.champions.map((c) => c.cost))].sort().map((c) => (
-            <button key={c} className={`chip cost-chip-${c} ${cost === c ? 'on' : ''}`} onClick={() => setCost(cost === c ? null : c)}>{c} 費</button>
+          {costs.map((c) => (
+            <button key={c} className={`chip cost-chip-${c} ${cost === c ? 'on' : ''}`} onClick={() => update({ cost: cost === c ? '' : String(c) })}>{c} 費</button>
           ))}
         </div>
-        <select value={trait} onChange={(e) => setTrait(e.target.value)}>
+        <select aria-label="羈絆" value={trait} onChange={(e) => update({ trait: e.target.value })}>
           <option value="">全部羈絆</option>
           {data.traits.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
         {lockedCount > 0 && (
-          <button className={`chip ${lockedOnly ? 'on' : ''}`} onClick={() => setLockedOnly(!lockedOnly)} title="只看需要解鎖才會出現在商店的英雄">
+          <button className={`chip ${lockedOnly ? 'on' : ''}`} onClick={() => update({ locked: lockedOnly ? '' : '1' })} title="只看需要解鎖才會出現在商店的英雄">
             <LockIcon size={11} /> 需解鎖（{lockedCount}）
           </button>
         )}
       </div>
+      {list.length === 0 && (
+        <div className="empty">
+          沒有符合條件的英雄。 <button onClick={() => update({ q: null, cost: null, trait: null, locked: null })}>清除篩選</button>
+        </div>
+      )}
       <div className="card-grid wide">
         {list.map((c) => (
           <div key={c.id} className="info-card">
@@ -102,11 +112,9 @@ function Champions() {
           </div>
         ))}
       </div>
-      <p className="muted small">
-        {data.source === 'ddragon'
-          ? 'CommunityDragon 尚未提供本季完整資料，目前沒有技能與數值；資料更新後執行 npm run data 即可補上。'
-          : '說明中的「?」為原始遊戲資料缺少的數字。'}
-      </p>
+      {list.some((c) => c.ability.desc.includes('?')) && (
+        <p className="muted small">技能說明中的「?」代表原始資料缺少的數值。</p>
+      )}
     </>
   );
 }
@@ -176,13 +184,20 @@ function ChampMeta({ c }: { c: Champion }) {
 
 function Traits() {
   const data = useGame();
-  const [q, setQ] = useState('');
-  const list = data.traits.filter((t) => !q || t.name.includes(q) || t.desc.includes(q));
+  const [filters, update] = useFilters();
+  const q = filters.get('q') ?? '';
+  const needle = q.trim().toLowerCase();
+  const list = data.traits.filter((t) => !needle || t.name.toLowerCase().includes(needle) || t.desc.toLowerCase().includes(needle));
   return (
     <>
       <div className="toolbar">
-        <input className="search" placeholder="搜尋羈絆" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" type="search" placeholder="搜尋羈絆" value={q} onChange={(e) => update({ q: e.target.value })} />
       </div>
+      {list.length === 0 && (
+        <div className="empty">
+          沒有符合條件的羈絆。 <button onClick={() => update({ q: null })}>清除篩選</button>
+        </div>
+      )}
       <div className="card-grid wide">
         {list.map((t) => {
           const members = data.champions.filter((c) => c.traits.includes(t.id) && !c.variant);
@@ -213,9 +228,10 @@ function Traits() {
 
 function Augments() {
   const data = useGame();
-  const [q, setQ] = useState('');
-  const [tier, setTier] = useState<number | null>(null);
-  const [traitOnly, setTraitOnly] = useState(false);
+  const [filters, update] = useFilters();
+  const q = filters.get('q') ?? '';
+  const tier = Number(filters.get('tier')) || null;
+  const traitOnly = filters.get('related') === '1';
   const list = useMemo(
     () =>
       data.augments
@@ -231,13 +247,13 @@ function Augments() {
   return (
     <>
       <div className="toolbar">
-        <input className="search" placeholder="搜尋符文名稱、說明或羈絆" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" placeholder="搜尋符文名稱、說明或羈絆" value={q} onChange={(e) => update({ q: e.target.value })} />
         <div className="chips">
-          <button className={`chip ${tier == null ? 'on' : ''}`} onClick={() => setTier(null)}>全部</button>
+          <button className={`chip ${tier == null ? 'on' : ''}`} onClick={() => update({ tier: null })}>全部</button>
           {[1, 2, 3].map((t) => (
-            <button key={t} className={`chip aug-chip-${t} ${tier === t ? 'on' : ''}`} onClick={() => setTier(t)}>{AUG_TIER_NAME[t]}</button>
+            <button key={t} className={`chip aug-chip-${t} ${tier === t ? 'on' : ''}`} onClick={() => update({ tier: String(t) })}>{AUG_TIER_NAME[t]}</button>
           ))}
-          <button className={`chip ${traitOnly ? 'on' : ''}`} onClick={() => setTraitOnly(!traitOnly)}>羈絆符文</button>
+          <button className={`chip ${traitOnly ? 'on' : ''}`} onClick={() => update({ related: traitOnly ? null : '1' })}>羈絆符文</button>
         </div>
         <span className="muted small">共 {list.length} 個</span>
       </div>

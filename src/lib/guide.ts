@@ -1,6 +1,7 @@
 import type { GameData } from '../data/SetDataContext';
 import type { Augment, Comp } from '../types';
 import { computeTraits } from './traits';
+import { coreUnits, titleOrder } from './comps';
 
 
 export interface AugmentPick {
@@ -108,14 +109,13 @@ export function buildGuide(comp: Comp, data: GameData): GuideLine[] {
       parts: traits.map((t) => ({ t: 'trait', id: t.trait.id, n: t.active!.min, style: t.style })),
     });
 
-  const itemized = comp.units.filter((u) => (u.items?.length ?? 0) > 0).sort((a, b) => (b.items!.length - a.items!.length));
-  const isFront = (id: string) => (champ(id)?.stats.range ?? 1) <= 1;
-  const carries = itemized.filter((u) => !isFront(u.id) || u === itemized[0]);
-  const tanks = itemized.filter((u) => !carries.includes(u));
+  const itemized = coreUnits(comp, data);
   const itemText = (ids?: string[]) => (ids ?? []).map((i) => data.item.get(i)?.name ?? i).join('、');
   const itemParts = (ids?: string[]): GuidePart[] => (ids ?? []).map((id) => ({ t: 'item', id }));
-  for (const u of carries.slice(0, 2)) lines.push({ label: `主 C：${name(u.id)}`, champ: u.id, text: itemText(u.items), parts: itemParts(u.items) });
-  for (const u of tanks.slice(0, 1)) lines.push({ label: `前排：${name(u.id)}`, champ: u.id, text: itemText(u.items), parts: itemParts(u.items) });
+  for (const u of itemized.slice(0, 3)) {
+    const role = Number.isFinite(titleOrder(comp, u, data)) ? '主力' : u.pos != null && u.pos < 14 ? '前排' : '出裝';
+    lines.push({ label: `${role}：${name(u.id)}`, champ: u.id, text: itemText(u.items), parts: itemParts(u.items) });
+  }
 
   const comp_ = new Map<string, number>();
   for (const u of itemized) for (const i of u.items ?? []) for (const f of data.item.get(i)?.from ?? []) comp_.set(f, (comp_.get(f) ?? 0) + 1);

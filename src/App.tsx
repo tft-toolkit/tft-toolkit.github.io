@@ -1,9 +1,11 @@
+import { useLayoutEffect, useRef } from 'react';
 import { HashRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { chibiImg, useIonicChibis } from './components/Chibi';
 import { ChibiDock } from './components/ChibiDock';
 import { SetDataProvider, useGame } from './data/SetDataContext';
 import { desktop, DOWNLOAD_URL, useOverlayState, useUpdateState } from './lib/desktop';
 import { useFx } from './lib/fx';
+import { usePageScroll } from './lib/scroll';
 import { useFavorites, useMyComps } from './lib/storage';
 import AssistPage from './pages/Assist';
 import RanksPage from './pages/Ranks';
@@ -145,10 +147,21 @@ function DownloadButton() {
 }
 
 function Shell() {
+  usePageScroll();
+  const { pathname } = useLocation();
+  const navRef = useRef<HTMLElement>(null);
   const data = useGame();
   const [fx, setFx] = useFx();
   const chibis = useIonicChibis();
   const mineSrc = useMineSource();
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const active = nav?.querySelector('a.active');
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+    const bounds = nav.getBoundingClientRect();
+    const tab = active.getBoundingClientRect();
+    nav.scrollLeft += tab.left + tab.width / 2 - bounds.left - bounds.width / 2;
+  }, [pathname, mineSrc]);
   return (
     <>
       <div className="fx-bg" aria-hidden />
@@ -160,9 +173,18 @@ function Shell() {
           <span className="brand-text">聯盟戰棋小工具</span>
           <span className="set-tag">第 {data.setNumber} 季</span>
         </NavLink>
-        <nav>
+        <nav ref={navRef}>
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} title={n.hint} className={({ isActive }) => (isActive && !(n.to === '/' && mineSrc) ? 'active' : '')}>
+            <NavLink
+              key={n.to}
+              to={n.to}
+              end={n.end}
+              title={n.hint}
+              className={({ isActive }) => {
+                if (n.to === '/db' && pathname.startsWith('/champion/')) return 'active';
+                return isActive && !(n.to === '/' && mineSrc) ? 'active' : '';
+              }}
+            >
               {n.label}
             </NavLink>
           ))}

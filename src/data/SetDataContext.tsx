@@ -1,12 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Augment, Champion, CommunityFile, Item, SetData, Trait, UnitStatsFile } from '../types';
+import { buildCatalog, type Catalog } from '../lib/comps';
 
 export interface GameData extends SetData {
   champ: Map<string, Champion>;
   trait: Map<string, Trait>;
   item: Map<string, Item>;
   augment: Map<string, Augment>;
-  community: CommunityFile | null;
+  community: Catalog | null;
   unitStats: UnitStatsFile | null;
 }
 
@@ -53,7 +54,7 @@ export function SetDataProvider({ children }: { children: ReactNode }) {
       trait: new Map(raw.traits.map((t) => [t.id, t])),
       item: new Map(raw.items.map((i) => [i.id, i])),
       augment: new Map(raw.augments.map((a) => [a.id, a])),
-      community: community && community.setNumber === raw.setNumber ? community : null,
+      community: community && community.setNumber === raw.setNumber ? buildCatalog(community, raw) : null,
       unitStats: unitStats && unitStats.setNumber === raw.setNumber ? unitStats : null,
     };
   }, [raw, community, unitStats]);

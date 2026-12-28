@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AugmentIcon, ChampIcon, ChampTip, ItemTip, TraitBadge, TraitTip } from '../components/Icons';
 import { Tooltip } from '../components/Tooltip';
 import { styleClass } from '../lib/traits';
@@ -12,8 +12,11 @@ import { buildGuide, relatedAugments, type GuidePart } from '../lib/guide';
 import { computeTraits } from '../lib/traits';
 import { desktop, shareUrl } from '../lib/desktop';
 import { compAugments, useAugmentStats, useLockedComp } from '../lib/overlay';
-import { trendOf, useHistory } from '../lib/history';
-import { TW_PREFIX, twComps, useTwStats } from '../lib/tw';
+import { trendOf, useHistory, type HistFile } from '../lib/history';
+import { coreUnits, searchComps } from '../lib/comps';
+import { useFilters } from '../lib/useFilters';
+import { hasScrollPosition } from '../lib/scroll';
+import { TW_PREFIX, twGroups, useTwStats } from '../lib/tw';
 import type { Comp, Tier } from '../types';
 
 const TIERS: Tier[] = ['S', 'A', 'B', 'C', 'D', 'X'];
@@ -29,51 +32,37 @@ export default function CompsPage() {
   const community = data.community;
   const communityCount = (s: string) => community?.comps.filter((c) => c.source === s).length ?? 0;
   const { favs, isFav, toggle: toggleFav } = useFavorites();
-  const [params, setParams] = useSearchParams();
-  const openParam = params.get('open');
+  const [params, changeFilters] = useFilters();
+  const { key } = useLocation();
+  const open = params.get('open');
   const tw = useTwStats();
-  const twList = useMemo(() => twComps(community, tw), [community, tw]);
-  const initialSource = (): Source => {
-    const srcParam = params.get('src');
-    if (srcParam === 'fav' || srcParam === 'custom') return srcParam;
-    if (srcParam === 'tw' || openParam?.startsWith(TW_PREFIX)) return 'tw';
-    if (openParam) {
-      const hit = community?.comps.find((c) => c.id === openParam);
+  const hist = useHistory();
+  const twList = useMemo(() => twGroups(community, tw), [community, tw]);
+  const resolveSource = (): Source => {
+    const src = params.get('src');
+    if (src === 'fav' || src === 'custom' || src === 'demo' || src === 'tw' || src === 'opgg' || src === 'metatft') return src;
+    if (open?.startsWith(TW_PREFIX)) return 'tw';
+    if (open) {
+      const hit = community?.byId.get(open);
       if (hit) return hit.source === 'opgg' ? 'opgg' : 'metatft';
-      if (favs.some((c) => c.id === openParam)) return 'fav';
+      if (myComps.some((c) => c.id === open)) return 'custom';
+      if (DEMO_COMPS.some((c) => c.id === open)) return 'demo';
+      if (favs.some((c) => c.id === open)) return 'fav';
     }
-    return community ? 'metatft' : 'demo';
+    return communityCount('metatft') ? 'metatft' : communityCount('opgg') ? 'opgg' : 'demo';
   };
-  const [source, setSource] = useState<Source>(initialSource);
-  const mineParam = params.get('src');
-  useEffect(() => {
-    if (mineParam === 'fav' || mineParam === 'custom') setSource(mineParam);
-    else setSource((s) => (s === 'fav' || s === 'custom' ? (community ? 'metatft' : 'demo') : s));
-  }, [mineParam]);
-  const pickSource = (s: Source) => {
-    setSource(s);
-    if (params.get('src')) {
-      const next = new URLSearchParams(params);
-      next.delete('src');
-      setParams(next, { replace: true });
-    }
-  };
-  const [q, setQ] = useState('');
-  const [style, setStyle] = useState('');
-  const [sort, setSort] = useState<Sort>('tier');
-  const [open, setOpen] = useState<string | null>(openParam);
+  const source = resolveSource();
+  const q = params.get('q') ?? '';
+  const style = params.get('style') ?? '';
+  const requestedSort = params.get('sort');
+  const sort: Sort = requestedSort === 'playRate' || requestedSort === 'top4' || requestedSort === 'avgPlace' ? requestedSort : 'tier';
+  const broad = params.get('all') === '1';
+  const update = (changes: Record<string, string | null>) => changeFilters({ src: source, ...changes });
+  const pickSource = (src: Source) => update({ src, open: null, style: null, all: null });
+  const resetFilters = () => update({ q: null, style: null, open: null, all: null });
   const [toast, setToast] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!openParam) return;
-    const t = setTimeout(() => document.getElementById(`comp-${openParam}`)?.scrollIntoView({ block: 'start' }), 250);
-    const next = new URLSearchParams(params);
-    next.delete('open');
-    if (next.get('src') === 'tw') next.delete('src');
-    setParams(next, { replace: true });
-    return () => clearTimeout(t);
-  }, []);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(''), 2200);
@@ -90,40 +79,33 @@ export default function CompsPage() {
     setToast((await copyText(url)) ? '已複製分享連結' : '複製失敗');
   };
 
-  const list: Comp[] =
-    source === 'tw'
-      ? twList
-      : source === 'metatft' || source === 'opgg'
-      ? community?.comps.filter((c) => c.source === source) ?? []
-      : source === 'demo'
-        ? DEMO_COMPS
-        : source === 'fav'
-          ? favs
-          : myComps;
+  const lineups = useMemo(() => {
+    if (source === 'tw') return twList;
+    if (source === 'metatft' || source === 'opgg') return community?.groups.filter(([c]) => c.source === source) ?? [];
+    const list = source === 'demo' ? DEMO_COMPS : source === 'fav' ? favs : myComps;
+    return list.map((c) => [c]);
+  }, [source, twList, community, favs, myComps]);
   const srcInfo = source === 'metatft' || source === 'opgg' ? community?.sources[source] : undefined;
-  const styles = useMemo(() => [...new Set(list.map((c) => c.style).filter(Boolean))] as string[], [list]);
-
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return list.filter((c) => {
-      if (style && c.style !== style) return false;
-      if (!needle) return true;
-      if (c.name.toLowerCase().includes(needle)) return true;
-      return c.units.some((u) => {
-        const ch = data.champ.get(u.id);
-        return ch && (ch.name.includes(needle) || ch.traits.some((t) => data.trait.get(t)?.name.includes(needle)));
-      });
-    });
-  }, [list, q, style, data]);
-
+  const styles = useMemo(() => [...new Set(lineups.flat().map((c) => c.style).filter(Boolean))] as string[], [lineups]);
+  const { results, trait, threshold, extra, hasMain } = useMemo(() => {
+    const eligible = style ? lineups.map((g) => g.filter((c) => c.style === style)).filter((g) => g.length) : lineups;
+    return searchComps(eligible, q, data, broad);
+  }, [lineups, style, q, data, broad]);
   const sorted = useMemo(() => {
-    const arr = [...filtered];
-    const s = (c: Comp) => c.stats;
-    if (sort === 'avgPlace') arr.sort((a, b) => (s(a)?.avgPlace ?? 9) - (s(b)?.avgPlace ?? 9));
-    if (sort === 'playRate') arr.sort((a, b) => (s(b)?.games ?? s(b)?.playRate ?? 0) - (s(a)?.games ?? s(a)?.playRate ?? 0));
-    if (sort === 'top4') arr.sort((a, b) => (s(b)?.top4 ?? 0) - (s(a)?.top4 ?? 0));
-    return arr;
-  }, [filtered, sort]);
+    const rows = results.map((options) => ({ comp: options.find((c) => c.id === open) ?? options[0], options }));
+    return rows.sort(({ options: [a] }, { options: [b] }) => {
+      if (sort === 'playRate') return (b.stats?.games ?? b.stats?.playRate ?? 0) - (a.stats?.games ?? a.stats?.playRate ?? 0);
+      if (sort === 'top4') return (b.stats?.top4 ?? 0) - (a.stats?.top4 ?? 0);
+      if (sort === 'tier' && (source === 'fav' || source === 'custom' || source === 'demo')) return 0;
+      return (a.stats?.avgPlace ?? 9) - (b.stats?.avgPlace ?? 9);
+    });
+  }, [results, open, sort, source]);
+  const missing = !!open && !sorted.some(({ comp }) => comp.id === open);
+  useEffect(() => {
+    if (!open || missing || hasScrollPosition(key)) return;
+    const row = document.getElementById(`comp-${open}`);
+    row?.scrollIntoView({ block: 'start' });
+  }, [open, missing, key, hist]);
 
   const navigate = useNavigate();
   const openInBuilder = (c: Comp) => {
@@ -151,7 +133,7 @@ export default function CompsPage() {
     }
   };
 
-  const groups = sort === 'tier' ? TIERS.map((t) => [t, sorted.filter((c) => c.tier === t)] as const) : [['', sorted] as const];
+  const groups = sort === 'tier' ? TIERS.map((t) => [t, sorted.filter(({ options }) => options[0].tier === t)] as const) : [['', sorted] as const];
 
   return (
     <div className="page">
@@ -225,16 +207,16 @@ export default function CompsPage() {
       )}
 
       <div className="toolbar">
-        <input className="search" placeholder="搜尋英雄、羈絆或陣容名稱" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" placeholder="搜尋英雄、羈絆或陣容名稱" type="search" aria-label="搜尋陣容" value={q} onChange={(e) => update({ q: e.target.value, open: null, all: null })} />
         <div className="chips">
-          <button className={!style ? 'chip on' : 'chip'} onClick={() => setStyle('')}>全部打法</button>
+          <button className={!style ? 'chip on' : 'chip'} onClick={() => update({ style: null, open: null })}>全部打法</button>
           {styles.map((s) => (
-            <button key={s} className={style === s ? 'chip on' : 'chip'} onClick={() => setStyle(s)}>{s}</button>
+            <button key={s} className={style === s ? 'chip on' : 'chip'} onClick={() => update({ style: s === style ? null : s, open: null })}>{s}</button>
           ))}
         </div>
         <label className="sort">
           排序
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+          <select value={sort} onChange={(e) => update({ sort: e.target.value, open: null })}>
             <option value="tier">評級</option>
             <option value="avgPlace">平均名次</option>
             <option value="top4">前四率</option>
@@ -243,17 +225,42 @@ export default function CompsPage() {
         </label>
       </div>
 
-      {sorted.length === 0 && <div className="empty">沒有符合條件的陣容。</div>}
+      {(q || style) && (
+        <div className="comp-filter-status">
+          <span role="status">
+            {trait && threshold > 0 && (broad ? `已啟動「${trait.name}」的陣容` : `${hasMain ? '主羈絆' : '最高啟動階級'} · ${threshold} ${trait.name}`)}
+            {trait && threshold > 0 ? ' · ' : ''}{sorted.length} 套
+          </span>
+          {trait && extra > 0 && (
+            <button className="chip" onClick={() => update({ all: broad ? null : '1', open: null })}>
+              {broad ? (hasMain ? '只看主羈絆' : '只看最高階級') : '也看其他階級與副羈絆'}
+            </button>
+          )}
+          <button className="link-btn" onClick={resetFilters}>清除篩選</button>
+        </div>
+      )}
+      {missing && (source !== 'tw' || tw) && (
+        <div className="banner warn">
+          這套陣容已下榜、配置不完整，或不符合目前篩選。
+          <button className="small-btn" onClick={resetFilters}>返回完整列表</button>
+        </div>
+      )}
+      {sorted.length === 0 && (source !== 'tw' || tw) && (
+        <div className="empty">{q || style ? '沒有符合條件的陣容。' : source === 'fav' ? '還沒收藏陣容，點陣容旁的 ☆ 就能加入。' : source === 'custom' ? '還沒有自訂陣容。' : '目前沒有可顯示的完整陣容。'}</div>
+      )}
 
       {groups.map(([tier, comps]) =>
         comps.length === 0 ? null : (
           <section key={tier || 'all'} className="tier-group">
-            {comps.map((c) => (
+            {comps.map(({ comp: c, options }) => (
               <CompRow
-                key={c.id}
+                key={options[0].id}
+                hist={hist}
                 comp={c}
                 open={open === c.id}
-                onToggle={() => setOpen(open === c.id ? null : c.id)}
+                options={options}
+                onToggle={() => update({ open: open === c.id ? null : c.id })}
+                onSwitch={(id) => update({ open: id })}
                 onOpenBuilder={() => openInBuilder(c)}
                 onDelete={c.source === 'custom' ? () => confirm(`刪除「${c.name}」？`) && remove(c.id) : undefined}
                 fav={isFav(c.id)}
@@ -298,9 +305,12 @@ function OverlayLockButton({ comp }: { comp: Comp }) {
 }
 
 function CompRow({
-  comp, open, onToggle, onOpenBuilder, onDelete, fav, onFav, onCopyCode, onCopyShare,
+  comp, hist, options, onSwitch, open, onToggle, onOpenBuilder, onDelete, fav, onFav, onCopyCode, onCopyShare,
 }: {
   comp: Comp;
+  hist: HistFile | null;
+  options: Comp[];
+  onSwitch: (id: string) => void;
   open: boolean;
   onToggle: () => void;
   onOpenBuilder: () => void;
@@ -316,8 +326,7 @@ function CompRow({
     () => [...comp.units].sort((a, b) => (data.champ.get(a.id)?.cost ?? 0) - (data.champ.get(b.id)?.cost ?? 0)),
     [comp, data],
   );
-  const carries = comp.units.filter((u) => (u.items?.length ?? 0) > 0);
-  const hist = useHistory();
+  const carries = coreUnits(comp, data);
   const today = String(data.community?.fetchedAt ?? data.community?.snapshotAt ?? '').slice(0, 10);
   const trend = useMemo(() => trendOf(comp, hist, today), [comp, hist, today]);
 
@@ -327,7 +336,8 @@ function CompRow({
         <div className={`tier-letter tier-${comp.tier}`}>{comp.tier}</div>
         <div className="comp-info">
           <div className="comp-title">
-            <span>{comp.name}</span>
+            <button className="comp-name" aria-expanded={open} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{comp.name}</button>
+            {options.length > 1 && <span className="tag comp-variants">{options.length} 種配置</span>}
             {comp.style && <span className="tag">{comp.style}</span>}
             {comp.source === 'demo' && <span className="tag demo">示範</span>}
             {trend?.isNew && <span className="trend new" title={`${trend.since} 的排行沒有這個陣容`}>新上榜</span>}
@@ -380,6 +390,18 @@ function CompRow({
       </div>
       {open && (
         <div className="comp-detail">
+          {options.length > 1 && (
+            <div className="comp-options">
+              <div className="small muted">相近配置 · 各自顯示出裝、站位與統計</div>
+              <div className="chips">
+                {options.map((c) => (
+                  <button key={c.id} className={c.id === comp.id ? 'chip on' : 'chip'} aria-pressed={c.id === comp.id} onClick={() => onSwitch(c.id)}>
+                    {c.name} · {c.style} · {c.stats?.games?.toLocaleString()} 場
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="detail-cols">
             <div>
               <h4>核心裝備</h4>

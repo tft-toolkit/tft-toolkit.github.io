@@ -19,9 +19,9 @@ export default function ChampionPage() {
 
   const comps = useMemo(() => {
     if (!c) return [] as Comp[];
-    const all = data.community?.comps ?? [];
-    return all
-      .filter((x) => x.units.some((u) => u.id === c.id))
+    const groups = data.community?.groups ?? [];
+    return groups
+      .flatMap((group) => group.find((comp) => comp.units.some((unit) => unit.id === c.id)) ?? [])
       .sort((a, b) => (a.stats?.avgPlace ?? 9) - (b.stats?.avgPlace ?? 9))
       .slice(0, 8);
   }, [c, data]);
@@ -44,7 +44,7 @@ export default function ChampionPage() {
   return (
     <div className="page champ-page">
       <div className="page-head">
-        <button className="back-btn" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/db'))}>
+        <button className="back-btn" onClick={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/db', { replace: true }))}>
           ‹ 返回
         </button>
         <h1>{c.name}</h1>
@@ -175,7 +175,7 @@ export default function ChampionPage() {
         <div className="champ-main">
           {!st && (
             <div className="banner">
-              還沒有這名英雄的統計資料。執行 <code>npm run metatft</code>（或等每天的排程）後就會出現推薦出裝與熱門道具。
+              暫無這名英雄的統計資料，請等下一次資料更新後再查看推薦出裝與熱門道具。
             </div>
           )}
 
@@ -223,7 +223,7 @@ export default function ChampionPage() {
                       {comp.style && <span className="tag">{comp.style}</span>}
                     </span>
                     <span className="champ-comp-units">
-                      {comp.units.slice(0, 9).map((u, i) => {
+                      {comp.units.map((u, i) => {
                         const ch = data.champ.get(u.id);
                         return ch ? <ChampIcon key={i} c={ch} size={26} tip={false} link={false} /> : null;
                       })}

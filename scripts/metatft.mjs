@@ -211,6 +211,11 @@ for (const { c, s } of candidates) {
     units.push({ raw, id: uid, star: best?.tier ?? 2, ...(items.length ? { items } : {}) });
   }
 
+  if (units.length < new Set(rawUnits).size || (setNumber === 19 && units.length < 7)) {
+    console.log(`  [${i}/${candidates.length}] ${id} 陣容不完整（${units.length} 位可辨識英雄），略過`);
+    continue;
+  }
+
   const posUnits = d?.positioning?.units ?? {};
   const buildOrder = [...builds.keys()];
   const order = [...units].sort((a, b) => {

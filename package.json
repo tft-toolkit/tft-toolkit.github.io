@@ -1,11 +1,12 @@
 {
   "name": "tft-toolkit",
   "private": true,
-  "version": "0.4.6",
+  "version": "0.4.7",
   "type": "module",
   "scripts": {
     "dev": "node scripts/pull-data.mjs --quiet && vite",
     "build": "tsc -b && vite build",
+    "test:comps": "node scripts/check-comps.mjs",
     "preview": "vite preview",
     "data": "node scripts/update-data.mjs",
     "app": "node scripts/pull-data.mjs --quiet && vite build && electron desktop/main.cjs",

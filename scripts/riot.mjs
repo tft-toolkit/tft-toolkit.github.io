@@ -332,13 +332,15 @@ const patch = patches.find(([, n]) => n >= 100)?.[0] ?? patches[0]?.[0] ?? '';
 const games = ranked.filter((m) => !patch || m.v === patch);
 
 const refs = community.comps
-  .filter((c) => c.source === 'metatft')
+  .filter((c) => c.source === 'metatft' && !c.partial && c.units.every((u) => champIds.has(u.id)) &&
+    new Set(c.units.map((u) => u.id)).size === c.units.length)
+  .sort((a, b) => (b.stats?.games ?? 0) - (a.stats?.games ?? 0))
   .map((c) => {
-    const core = [...new Set(c.units.map((u) => u.id))];
+    const core = c.units.map((u) => u.id);
     const carries = c.units.filter((u) => u.items?.length).map((u) => u.id);
     return { id: c.id, core, carries };
   })
-  .filter((r) => r.core.length >= 4);
+  .filter((r) => r.core.length >= (set.setNumber === 19 ? 7 : 4));
 
 function classify(units) {
   const have = new Set(units);

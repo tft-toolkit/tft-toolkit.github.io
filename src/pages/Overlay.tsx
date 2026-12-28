@@ -6,6 +6,7 @@ import { desktop, useOverlayState } from '../lib/desktop';
 import { BOARD_COLS, BOARD_ROWS } from '../lib/share';
 import { byTier, compAugments, recommendAugments, useAllComps, useAugmentStats, useLockedComp } from '../lib/overlay';
 import { copyText, encodeTeamCode } from '../lib/teamcode';
+import { coreUnits, searchComps } from '../lib/comps';
 import { computeTraits } from '../lib/traits';
 import type { Comp, Item } from '../types';
 import './Overlay.css';
@@ -191,22 +192,22 @@ function MiniBoard({ comp, big }: { comp: Comp; big?: boolean }) {
 function CompPicker({ comps, current, onPick, onCancel }: { comps: Comp[]; current: Comp | null; onPick: (c: Comp) => void; onCancel?: () => void }) {
   const data = useGame();
   const [q, setQ] = useState('');
-  const qq = q.trim().toLowerCase();
   const list = useMemo(() => {
-    const match = (c: Comp) => !qq || c.name.toLowerCase().includes(qq) || c.units.some((u) => data.champ.get(u.id)?.name.includes(q.trim()));
-    return [...comps].sort(byTier).filter(match).slice(0, 40);
-  }, [comps, qq, q, data]);
+    const groups = comps.map((c) => data.community?.groups.find(([main]) => main === c) ?? [c]);
+    return searchComps(groups, q, data).results.map(([c]) => c).sort(byTier);
+  }, [comps, q, data]);
 
   return (
     <div className="ov-picker">
       <div className="ov-pick-head">
-        <input placeholder="搜尋陣容或英雄…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input placeholder="搜尋陣容、羈絆或英雄…" value={q} onChange={(e) => setQ(e.target.value)} />
         {onCancel && <button onClick={onCancel}>取消</button>}
       </div>
       <p className="ov-hint">賽前先選好要玩的陣容，點一個鎖定。想依手上散件找陣容，請在主視窗的「對局助手」查。</p>
       <div className="ov-pick-list">
         {list.map((c) => {
-          const carries = [...c.units].sort((a, b) => (b.items?.length ?? 0) - (a.items?.length ?? 0)).slice(0, 3);
+          const geared = coreUnits(c, data);
+            const carries = (geared.length ? geared : c.units).slice(0, 3);
           return (
             <button key={c.id} className={`ov-pick-row ${current?.id === c.id ? 'cur' : ''}`} onClick={() => onPick(c)}>
               <span className={`tier-badge tier-${c.tier}`}>{c.tier}</span>
@@ -243,7 +244,7 @@ function Recipe({ it }: { it: Item }) {
 function CompView({ comp, onChange }: { comp: Comp; onChange: () => void }) {
   const data = useGame();
   const units = comp.units.filter((u) => data.champ.has(u.id));
-  const carries = units.filter((u) => u.items?.length).sort((a, b) => (b.items?.length ?? 0) - (a.items?.length ?? 0));
+  const carries = coreUnits(comp, data).filter((u) => data.champ.has(u.id));
   const others = units.filter((u) => !u.items?.length).sort((a, b) => data.champ.get(a.id)!.cost - data.champ.get(b.id)!.cost);
   const traits = useMemo(() => computeTraits(comp.units, data).filter((t) => t.active), [comp, data]);
   const flex = (comp.flex ?? []).map((id) => data.champ.get(id)).filter((c) => !!c);

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { Comp, CommunityFile, Tier } from '../types';
+import type { Comp, Tier } from '../types';
+import type { Catalog } from './comps';
 
 export interface TwCompStats {
   games: number;
@@ -89,10 +90,10 @@ export const useTwLadder = () => useJson<TwLadderFile>('tw-ladder.json', (j) => 
 export const TW_PREFIX = 'tw-';
 const tierOf = (avg: number): Tier => (avg < 4.25 ? 'S' : avg < 4.5 ? 'A' : avg < 4.75 ? 'B' : avg < 5 ? 'C' : 'D');
 
-export function twComps(community: CommunityFile | null | undefined, tw: TwStatsFile | null): Comp[] {
-  if (!community || !tw) return [];
-  const out: Comp[] = [];
-  for (const c of community.comps) {
+export function twGroups(community: Catalog | null, tw: TwStatsFile | null): Comp[][] {
+  if (!community || !tw || tw.setNumber !== community.setNumber) return [];
+  const out = new Map<string, Comp>();
+  for (const c of community.byId.values()) {
     const s = tw.comps[c.id];
     if (!s || c.source !== 'metatft') continue;
     const units = c.units.map((u) => {
@@ -100,7 +101,7 @@ export function twComps(community: CommunityFile | null | undefined, tw: TwStats
       if (!u.items?.length || !it?.top.length) return u;
       return { ...u, items: it.top.slice(0, 3).map(([id]) => id) };
     });
-    out.push({
+    out.set(c.id, {
       ...c,
       id: `${TW_PREFIX}${c.id}`,
       tier: tierOf(s.avgPlace),
@@ -112,7 +113,9 @@ export function twComps(community: CommunityFile | null | undefined, tw: TwStats
       stats: { avgPlace: s.avgPlace, top4: s.top4, win: s.win, games: s.games, playRate: s.playRate },
     });
   }
-  return out.sort((a, b) => a.stats!.avgPlace - b.stats!.avgPlace);
+  return community.groups.map((g) => g.flatMap((c) => out.get(c.id) ?? []))
+    .filter((g) => g.length)
+    .sort(([a], [b]) => a.stats!.avgPlace - b.stats!.avgPlace);
 }
 
 export const tierLabel: Record<LadderTier, string> = { C: '菁英', GM: '宗師', M: '大師', D: '鑽石', E: '翡翠', P: '白金', G: '黃金' };
